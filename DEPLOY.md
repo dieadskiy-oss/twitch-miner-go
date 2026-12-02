@@ -6,7 +6,9 @@ The optional existing PostgreSQL mode stays external and is not migrated.
 
 ## Prepare once
 
-Requirements: Linux, Git, Docker with Compose v2; or Go 1.25.7+ for a native build.
+Requirements: Linux, Git, Docker with Compose v2 and Buildx; or Go 1.25.7+ for a
+native build. With Ubuntu's distro packages, install `docker-buildx` explicitly:
+it is not necessarily installed together with `docker.io` and `docker-compose-v2`.
 
 ```sh
 git clone https://github.com/dieadskiy-oss/twitch-miner-go.git
