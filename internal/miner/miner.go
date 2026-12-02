@@ -6,8 +6,6 @@ package miner
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,6 +16,7 @@ import (
 	"github.com/Guliveer/twitch-miner-go/internal/chat"
 	"github.com/Guliveer/twitch-miner-go/internal/config"
 	"github.com/Guliveer/twitch-miner-go/internal/constants"
+	"github.com/Guliveer/twitch-miner-go/internal/datadir"
 	"github.com/Guliveer/twitch-miner-go/internal/logger"
 	"github.com/Guliveer/twitch-miner-go/internal/model"
 	"github.com/Guliveer/twitch-miner-go/internal/notify"
@@ -102,10 +101,7 @@ func NewMiner(cfg *config.AccountConfig, log *logger.Logger, runtime *runtimecfg
 // streakDir mirrors the cookie convention: alongside the binary by default,
 // on the persistent volume when DATA_DIR is set.
 func streakDir() string {
-	if dataDir := os.Getenv("DATA_DIR"); dataDir != "" {
-		return filepath.Join(dataDir, "streaks")
-	}
-	return "streaks"
+	return datadir.Path("streaks")
 }
 
 // rememberWatchStreak persists that Twitch paid out the streak for this

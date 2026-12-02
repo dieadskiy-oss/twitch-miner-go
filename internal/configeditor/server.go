@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Guliveer/twitch-miner-go/internal/config"
@@ -39,6 +40,7 @@ var schema = config.BuildSchemaPayload()
 type Server struct {
 	configDir string
 	mux       *http.ServeMux
+	mu        sync.Mutex
 }
 
 // NewServer creates a new Server serving config files from configDir.
@@ -85,6 +87,8 @@ func (s *Server) Run(ctx context.Context, addr string) error {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.mux.ServeHTTP(w, r)
 }
 
@@ -170,6 +174,19 @@ type accountMeta struct {
 }
 
 func (s *Server) listAccounts() []accountMeta {
+	if config.IsConfigFile(s.configDir) {
+		doc, err := s.readDocument()
+		if err != nil {
+			return []accountMeta{{Name: "config.yaml", Error: true}}
+		}
+		result := make([]accountMeta, 0)
+		for _, raw := range doc["accounts"].([]any) {
+			account := raw.(map[string]any)
+			name, _ := account["username"].(string)
+			result = append(result, accountMetadata(name, account))
+		}
+		return result
+	}
 	entries, err := os.ReadDir(s.configDir)
 	if err != nil {
 		return []accountMeta{}
@@ -189,32 +206,7 @@ func (s *Server) listAccounts() []accountMeta {
 			accounts = append(accounts, accountMeta{Name: accountName, Error: true})
 			continue
 		}
-		meta := accountMeta{Name: accountName, Enabled: true}
-		if v, ok := cfg["enabled"].(bool); ok {
-			meta.Enabled = v
-		}
-		if streamers, ok := cfg["streamers"].([]any); ok {
-			meta.StreamerCount = len(streamers)
-		}
-		if cw, ok := cfg["category_watcher"].(map[string]any); ok {
-			meta.HasCategoryWatcher = cw["enabled"] == true
-		}
-		if tw, ok := cfg["team_watcher"].(map[string]any); ok {
-			meta.HasTeamWatcher = tw["enabled"] == true
-		}
-		if fol, ok := cfg["followers"].(map[string]any); ok {
-			meta.HasFollowers = fol["enabled"] == true
-		}
-		if notif, ok := cfg["notifications"].(map[string]any); ok {
-			providers := []string{"telegram", "discord", "webhook", "matrix", "pushover", "gotify"}
-			for _, p := range providers {
-				if pCfg, ok := notif[p].(map[string]any); ok && pCfg["enabled"] == true {
-					meta.HasNotifications = true
-					break
-				}
-			}
-		}
-		accounts = append(accounts, meta)
+		accounts = append(accounts, accountMetadata(accountName, cfg))
 	}
 	return accounts
 }
@@ -245,8 +237,11 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {
 		sendError(w, http.StatusBadRequest, "invalid account name: use only letters, numbers, underscores, hyphens")
 		return
 	}
-	if _, err := os.Stat(s.configPath(body.Name)); err == nil {
+	if _, err := s.loadRaw(body.Name); err == nil {
 		sendError(w, http.StatusConflict, fmt.Sprintf("account %q already exists", body.Name))
+		return
+	} else if !os.IsNotExist(err) {
+		sendError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 	if errs := validateConfig(body.Config); len(errs) > 0 {
@@ -261,7 +256,7 @@ func (s *Server) createAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) updateAccount(w http.ResponseWriter, r *http.Request, name string) {
-	existing, err := s.loadRaw(name)
+	_, err := s.loadRaw(name)
 	if err != nil {
 		if os.IsNotExist(err) {
 			sendError(w, http.StatusNotFound, fmt.Sprintf("account %q not found", name))
@@ -286,8 +281,7 @@ func (s *Server) updateAccount(w http.ResponseWriter, r *http.Request, name stri
 		sendJSON(w, http.StatusUnprocessableEntity, map[string]any{"errors": errs})
 		return
 	}
-	merged := mergeSecretsBack(cfg, existing)
-	if err := s.saveRaw(name, cleanConfig(merged)); err != nil {
+	if err := s.saveRaw(name, cleanConfig(cfg)); err != nil {
 		sendError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -295,6 +289,18 @@ func (s *Server) updateAccount(w http.ResponseWriter, r *http.Request, name stri
 }
 
 func (s *Server) deleteAccount(w http.ResponseWriter, name string) {
+	if config.IsConfigFile(s.configDir) {
+		if err := s.deleteDocumentAccount(name); err != nil {
+			status := http.StatusInternalServerError
+			if os.IsNotExist(err) {
+				status = http.StatusNotFound
+			}
+			sendError(w, status, err.Error())
+			return
+		}
+		sendJSON(w, http.StatusOK, map[string]string{"name": name, "message": "Account deleted"})
+		return
+	}
 	path := s.configPath(name)
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		sendError(w, http.StatusNotFound, fmt.Sprintf("account %q not found", name))
@@ -312,8 +318,24 @@ func (s *Server) configPath(name string) string {
 }
 
 func (s *Server) loadRaw(name string) (map[string]any, error) {
+	if config.IsConfigFile(s.configDir) {
+		doc, err := s.readDocument()
+		if err != nil {
+			return nil, err
+		}
+		for _, raw := range doc["accounts"].([]any) {
+			account := raw.(map[string]any)
+			if strings.EqualFold(fmt.Sprint(account["username"]), name) {
+				return account, nil
+			}
+		}
+		return nil, os.ErrNotExist
+	}
 	data, err := os.ReadFile(s.configPath(name))
 	if err != nil {
+		return nil, err
+	}
+	if err := config.ValidateNoInlineSecretsYAML(data); err != nil {
 		return nil, err
 	}
 	var out map[string]any
@@ -327,6 +349,31 @@ func (s *Server) loadRaw(name string) (map[string]any, error) {
 }
 
 func (s *Server) saveRaw(name string, cfg map[string]any) error {
+	if err := config.ValidateNoInlineSecrets(cfg); err != nil {
+		return err
+	}
+	if config.IsConfigFile(s.configDir) {
+		doc, err := s.readDocument()
+		if err != nil {
+			return err
+		}
+		cfg = shallowCopy(cfg)
+		cfg["username"] = strings.ToLower(name)
+		accounts := doc["accounts"].([]any)
+		replaced := false
+		for i, raw := range accounts {
+			if strings.EqualFold(fmt.Sprint(raw.(map[string]any)["username"]), name) {
+				accounts[i] = cfg
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			accounts = append(accounts, cfg)
+		}
+		doc["accounts"] = accounts
+		return s.writeDocument(doc)
+	}
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return err
@@ -354,38 +401,6 @@ func stripSecrets(cfg map[string]any) map[string]any {
 		pCopy := shallowCopy(pCfg)
 		for _, f := range fields {
 			delete(pCopy, f)
-		}
-		notifCopy[provider] = pCopy
-	}
-	out["notifications"] = notifCopy
-	return out
-}
-
-func mergeSecretsBack(newCfg, existing map[string]any) map[string]any {
-	out := shallowCopy(newCfg)
-	existingNotif, ok := existing["notifications"].(map[string]any)
-	if !ok {
-		return out
-	}
-	newNotif, ok := out["notifications"].(map[string]any)
-	if !ok {
-		return out
-	}
-	notifCopy := shallowCopy(newNotif)
-	for provider, fields := range secretFields {
-		newPCfg, ok := notifCopy[provider].(map[string]any)
-		if !ok {
-			continue
-		}
-		existingPCfg, ok := existingNotif[provider].(map[string]any)
-		if !ok {
-			continue
-		}
-		pCopy := shallowCopy(newPCfg)
-		for _, f := range fields {
-			if v, ok := existingPCfg[f]; ok {
-				pCopy[f] = v
-			}
 		}
 		notifCopy[provider] = pCopy
 	}
@@ -442,6 +457,9 @@ func removeEmpty(v any) any {
 
 func validateConfig(cfg map[string]any) []string {
 	var errs []string
+	if err := config.ValidateNoInlineSecrets(cfg); err != nil {
+		errs = append(errs, err.Error())
+	}
 
 	errs = append(errs, validateMaxWatchStreams(cfg)...)
 

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Guliveer/twitch-miner-go/internal/config"
 	"github.com/Guliveer/twitch-miner-go/internal/constants"
+	"github.com/Guliveer/twitch-miner-go/internal/datadir"
 	"github.com/Guliveer/twitch-miner-go/internal/encryption"
 	"github.com/Guliveer/twitch-miner-go/internal/logger"
 	"github.com/Guliveer/twitch-miner-go/internal/runtimecfg"
@@ -49,11 +50,11 @@ type Authenticator struct {
 	integrityToken  string
 	integrityExpire int64
 
-	pendingCode     string
-	pendingUserCode string
+	pendingCode      string
+	pendingUserCode  string
 	pendingVerifyURI string
 	pendingExpiresAt int64
-	pendingMu       sync.Mutex
+	pendingMu        sync.Mutex
 }
 
 // NewAuthenticator creates a new Authenticator from the account configuration.
@@ -62,10 +63,7 @@ type Authenticator struct {
 // so cookies are stored under {DATA_DIR}/cookies/{username}.json instead.
 func NewAuthenticator(cfg *config.AccountConfig, log *logger.Logger, runtime *runtimecfg.Twitch) *Authenticator {
 	username := strings.ToLower(cfg.Username)
-	cookiesDir := "cookies"
-	if dataDir := os.Getenv("DATA_DIR"); dataDir != "" {
-		cookiesDir = filepath.Join(dataDir, "cookies")
-	}
+	cookiesDir := datadir.Path("cookies")
 	cookieFile := filepath.Join(cookiesDir, username+".json")
 
 	if err := os.MkdirAll(cookiesDir, 0o755); err != nil {

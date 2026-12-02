@@ -30,7 +30,7 @@ func (d *jsonDuration) UnmarshalJSON(b []byte) error {
 // AccountConfig represents the full configuration for a single Twitch account.
 // It is loaded from a YAML file and optionally overlaid with environment variables.
 type AccountConfig struct {
-	Username string `yaml:"-" json:"username"`
+	Username string `yaml:"username,omitempty" json:"username"`
 
 	Enabled *bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 
@@ -304,8 +304,8 @@ type NotificationsConfig struct {
 // TelegramConfig holds Telegram notification settings.
 type TelegramConfig struct {
 	Enabled             bool         `yaml:"enabled" json:"enabled"`
-	Token               string       `yaml:"token,omitempty" json:"token,omitempty"`
-	ChatID              string       `yaml:"chat_id,omitempty" json:"chat_id,omitempty"`
+	Token               string       `yaml:"-" json:"-"`
+	ChatID              string       `yaml:"-" json:"-"`
 	Events              []string     `yaml:"events" json:"events"`
 	DisableNotification bool         `yaml:"disable_notification" json:"disable_notification"`
 	Batch               *BatchConfig `yaml:"batch,omitempty" json:"batch,omitempty"`
@@ -314,7 +314,7 @@ type TelegramConfig struct {
 // DiscordConfig holds Discord notification settings.
 type DiscordConfig struct {
 	Enabled    bool         `yaml:"enabled" json:"enabled"`
-	WebhookURL string       `yaml:"webhook_url,omitempty" json:"webhook_url,omitempty"`
+	WebhookURL string       `yaml:"-" json:"-"`
 	Events     []string     `yaml:"events" json:"events"`
 	Batch      *BatchConfig `yaml:"batch,omitempty" json:"batch,omitempty"`
 }
@@ -322,7 +322,7 @@ type DiscordConfig struct {
 // WebhookConfig holds generic webhook notification settings.
 type WebhookConfig struct {
 	Enabled  bool         `yaml:"enabled" json:"enabled"`
-	Endpoint string       `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+	Endpoint string       `yaml:"-" json:"-"`
 	Method   string       `yaml:"method" json:"method"`
 	Events   []string     `yaml:"events" json:"events"`
 	Batch    *BatchConfig `yaml:"batch,omitempty" json:"batch,omitempty"`
@@ -331,9 +331,9 @@ type WebhookConfig struct {
 // MatrixConfig holds Matrix notification settings.
 type MatrixConfig struct {
 	Enabled     bool         `yaml:"enabled" json:"enabled"`
-	Homeserver  string       `yaml:"homeserver,omitempty" json:"homeserver,omitempty"`
-	RoomID      string       `yaml:"room_id,omitempty" json:"room_id,omitempty"`
-	AccessToken string       `yaml:"access_token,omitempty" json:"access_token,omitempty"`
+	Homeserver  string       `yaml:"-" json:"-"`
+	RoomID      string       `yaml:"-" json:"-"`
+	AccessToken string       `yaml:"-" json:"-"`
 	Events      []string     `yaml:"events" json:"events"`
 	Batch       *BatchConfig `yaml:"batch,omitempty" json:"batch,omitempty"`
 }
@@ -341,8 +341,8 @@ type MatrixConfig struct {
 // PushoverConfig holds Pushover notification settings.
 type PushoverConfig struct {
 	Enabled  bool         `yaml:"enabled" json:"enabled"`
-	UserKey  string       `yaml:"user_key,omitempty" json:"user_key,omitempty"`
-	APIToken string       `yaml:"api_token,omitempty" json:"api_token,omitempty"`
+	UserKey  string       `yaml:"-" json:"-"`
+	APIToken string       `yaml:"-" json:"-"`
 	Events   []string     `yaml:"events" json:"events"`
 	Batch    *BatchConfig `yaml:"batch,omitempty" json:"batch,omitempty"`
 }
@@ -350,8 +350,8 @@ type PushoverConfig struct {
 // GotifyConfig holds Gotify notification settings.
 type GotifyConfig struct {
 	Enabled bool         `yaml:"enabled" json:"enabled"`
-	URL     string       `yaml:"url,omitempty" json:"url,omitempty"`
-	Token   string       `yaml:"token,omitempty" json:"token,omitempty"`
+	URL     string       `yaml:"-" json:"-"`
+	Token   string       `yaml:"-" json:"-"`
 	Events  []string     `yaml:"events" json:"events"`
 	Batch   *BatchConfig `yaml:"batch,omitempty" json:"batch,omitempty"`
 }

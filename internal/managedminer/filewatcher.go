@@ -73,6 +73,15 @@ func (w *FileWatcher) Run(ctx context.Context) {
 }
 
 func (w *FileWatcher) sync() {
+	var documentVersion int64
+	if config.IsConfigFile(w.dir) {
+		info, err := os.Stat(w.dir)
+		if err != nil {
+			w.log.Error("File watcher: cannot stat document, keeping current miners", "error", err)
+			return
+		}
+		documentVersion = info.ModTime().UnixNano()
+	}
 	cfgs, err := config.LoadAllAccountConfigs(w.dir)
 	if err != nil {
 		// Only a directory that yields no runnable account stops the miners.
@@ -100,6 +109,9 @@ func (w *FileWatcher) sync() {
 		seen[cfg.Username] = struct{}{}
 
 		mtime, err := w.fileMtime(cfg.Username)
+		if config.IsConfigFile(w.dir) {
+			mtime = documentVersion
+		}
 		if err != nil {
 			w.log.Error("File watcher: stat failed", "account", cfg.Username, "error", err)
 			continue
@@ -124,7 +136,7 @@ func (w *FileWatcher) sync() {
 		case !known:
 			w.log.Info("File watcher: new account detected, starting miner", "account", cfg.Username)
 			w.manager.Start(cfg)
-		case mtime > prev:
+		case mtime > prev || (config.IsConfigFile(w.dir) && mtime != prev):
 			w.log.Info("File watcher: config changed, restarting miner", "account", cfg.Username)
 			w.manager.RestartChanged(cfg)
 		}
@@ -144,6 +156,13 @@ func (w *FileWatcher) sync() {
 // fileMtime returns the modification time (Unix seconds) of the YAML file for
 // the given username. Tries both .yaml and .yml extensions.
 func (w *FileWatcher) fileMtime(username string) (int64, error) {
+	if config.IsConfigFile(w.dir) {
+		info, err := os.Stat(w.dir)
+		if err != nil {
+			return 0, err
+		}
+		return info.ModTime().UnixNano(), nil
+	}
 	for _, ext := range []string{".yaml", ".yml"} {
 		info, err := os.Stat(filepath.Join(w.dir, username+ext))
 		if err == nil {

@@ -18,6 +18,9 @@ Thumbs.db
 vendor/
 
 # Runtime data
+/data/
+/config.yaml
+/config.yml
 cookies/**
 .instance_id
 *.json

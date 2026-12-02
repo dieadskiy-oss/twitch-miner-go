@@ -11,11 +11,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/Guliveer/twitch-miner-go/internal/config"
 	"github.com/Guliveer/twitch-miner-go/internal/configeditor"
+	"github.com/Guliveer/twitch-miner-go/internal/datadir"
 	"github.com/Guliveer/twitch-miner-go/internal/encryption"
 	"github.com/Guliveer/twitch-miner-go/internal/logger"
 	"github.com/Guliveer/twitch-miner-go/internal/managedminer"
@@ -86,7 +89,7 @@ func playStartupAnimation(colored bool) {
 }
 
 func main() {
-	configDir := flag.String("config", "configs", "Path to the configuration directory")
+	configDir := flag.String("config", "", "Path to config.yaml or legacy configuration directory (CONFIG_PATH)")
 	port := flag.String("port", "8080", "Port for the health/analytics HTTP server")
 	logLevel := flag.String("log-level", "", "Log level: DEBUG, INFO, WARN, ERROR (overrides LOG_LEVEL env)")
 	logFormat := flag.String("log-format", "", "Log format: text or json (overrides LOG_FORMAT env)")
@@ -122,6 +125,11 @@ func main() {
 		if _, statErr := os.Stat(".env"); statErr == nil {
 			fmt.Fprintf(os.Stderr, "Warning: failed to parse .env file: %v\n", err)
 		}
+	}
+	*configDir = config.ResolveConfigPath(*configDir)
+	if err := datadir.Prepare(); err != nil {
+		fmt.Fprintln(os.Stderr, "Cannot prepare persistent data directory:", err)
+		os.Exit(1)
 	}
 
 	level := resolveLogLevel(*logLevel)
@@ -309,6 +317,9 @@ func resolveLogDir(flagVal string) string {
 		return flagVal
 	}
 	if env := os.Getenv("LOG_DIR"); env != "" {
+		if env == "true" {
+			return datadir.Path("logs")
+		}
 		return env
 	}
 	return ""
@@ -322,7 +333,11 @@ func resolvePort(flag string) string {
 }
 
 func startConfigEditor(ctx context.Context, rootLog *logger.Logger, configDir string, port int) {
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
+	parent := configDir
+	if config.IsConfigFile(configDir) {
+		parent = filepath.Dir(configDir)
+	}
+	if err := os.MkdirAll(parent, 0o755); err != nil {
 		rootLog.Warn("Config editor: cannot create config directory, editor disabled", "dir", configDir, "error", err)
 		return
 	}

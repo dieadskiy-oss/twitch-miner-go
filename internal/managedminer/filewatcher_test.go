@@ -160,3 +160,30 @@ func TestFileWatcher_MinimalYAMLValid(t *testing.T) {
 		t.Fatalf("minimalYAML should be valid: %v", err)
 	}
 }
+
+func TestDocumentWatcherPreservesWholeSetOnInvalidUpdate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("accounts:\n  - username: alice\n    followers: {enabled: true}\n  - username: bob\n    followers: {enabled: true}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mgr := &fakeMgr{}
+	w := newTestFileWatcher(path, mgr)
+	w.sync()
+	if len(mgr.started) != 2 {
+		t.Fatalf("expected two started miners, got %v", mgr.started)
+	}
+	if err := os.WriteFile(path, []byte("accounts:\n  - username: alice\n    max_watch_streams: -1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.sync()
+	if len(mgr.stopped) != 0 || len(mgr.restarted) != 0 {
+		t.Fatal("invalid set changed running miners")
+	}
+	if err := os.WriteFile(path, []byte("accounts: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.sync()
+	if len(mgr.stopped) != 2 {
+		t.Fatal("valid empty list must stop both miners")
+	}
+}

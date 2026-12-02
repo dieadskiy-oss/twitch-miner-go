@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Guliveer/twitch-miner-go/internal/config"
 	"github.com/charmbracelet/huh"
 )
 
@@ -52,7 +53,7 @@ func runCreateAccount(configDir string) error {
 					if !validName.MatchString(s) {
 						return fmt.Errorf("use only letters, numbers, _ and -")
 					}
-					if _, err := os.Stat(filepath.Join(configDir, s+".yaml")); err == nil {
+					if _, err := (&Server{configDir: configDir}).loadRaw(s); err == nil {
 						return fmt.Errorf("account %q already exists", s)
 					}
 					return nil
@@ -392,7 +393,13 @@ func runEditAccount(configDir string, name string) error {
 			return err
 		}
 		if confirm {
-			if err := os.Remove(filepath.Join(configDir, name+".yaml")); err != nil {
+			var err error
+			if config.IsConfigFile(configDir) {
+				err = s.deleteDocumentAccount(name)
+			} else {
+				err = os.Remove(filepath.Join(configDir, name+".yaml"))
+			}
+			if err != nil {
 				return fmt.Errorf("failed to delete: %w", err)
 			}
 			fmt.Printf("Account %q deleted.\n", name)
@@ -418,6 +425,18 @@ func runEditAccount(configDir string, name string) error {
 }
 
 func listAccountNames(configDir string) []string {
+	if config.IsConfigFile(configDir) {
+		s := &Server{configDir: configDir}
+		doc, err := s.readDocument()
+		if err != nil {
+			return nil
+		}
+		var names []string
+		for _, raw := range doc["accounts"].([]any) {
+			names = append(names, fmt.Sprint(raw.(map[string]any)["username"]))
+		}
+		return names
+	}
 	entries, err := os.ReadDir(configDir)
 	if err != nil {
 		return nil

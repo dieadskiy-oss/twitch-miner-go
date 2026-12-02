@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 	"time"
 
@@ -25,7 +24,7 @@ func (s *AnalyticsServer) handleConfigSchema(w http.ResponseWriter, r *http.Requ
 // Accepts an AccountConfig JSON and returns validation results without saving.
 func (s *AnalyticsServer) handleConfigValidate(w http.ResponseWriter, r *http.Request) {
 	var cfg config.AccountConfig
-	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+	if err := decodeSafeAccount(r, &cfg); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"valid":  false,
 			"errors": []string{"invalid JSON: " + err.Error()},
@@ -60,7 +59,7 @@ func (s *AnalyticsServer) handleConfigValidate(w http.ResponseWriter, r *http.Re
 // The YAML is suitable for direct use as configs/<username>.yaml.
 func (s *AnalyticsServer) handleConfigGenerate(w http.ResponseWriter, r *http.Request) {
 	var cfg config.AccountConfig
-	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+	if err := decodeSafeAccount(r, &cfg); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error": "invalid JSON: " + err.Error(),
 		})
@@ -88,9 +87,9 @@ func (s *AnalyticsServer) handleConfigGenerate(w http.ResponseWriter, r *http.Re
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"username": cfg.Username,
-		"filename": cfg.Username + ".yaml",
-		"yaml":     string(yamlData),
+		"username":     cfg.Username,
+		"filename":     cfg.Username + ".yaml",
+		"yaml":         string(yamlData),
 		"generated_at": time.Now().UTC().Format(time.RFC3339),
 	})
 }

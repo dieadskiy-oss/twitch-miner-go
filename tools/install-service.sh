@@ -49,7 +49,7 @@ prompt() {
     ask "$prompt_text" "$default"
     local input
     read -r input
-    eval "$var_name=\"${input:-$default}\""
+    printf -v "$var_name" '%s' "${input:-$default}"
 }
 
 confirm() {
@@ -147,11 +147,14 @@ wizard() {
 
     # Compute defaults based on chosen service name
     local def_config_dir="/etc/${SERVICE_NAME}/configs"
+    if [[ -f "${PROJECT_DIR}/config.yaml" ]]; then
+        def_config_dir="/etc/${SERVICE_NAME}/config.yaml"
+    fi
     local def_data_dir="/var/lib/${SERVICE_NAME}"
     local def_env_file="/etc/${SERVICE_NAME}/.env"
 
     prompt INSTALL_DIR   "Binary install directory"    "$DEFAULT_INSTALL_DIR"
-    prompt CONFIG_DIR    "Config directory"            "$def_config_dir"
+    prompt CONFIG_DIR    "Config YAML file or legacy directory" "$def_config_dir"
     prompt DATA_DIR      "Data directory (cookies)"    "$def_data_dir"
     prompt ENV_FILE      "Environment file (.env)"     "$def_env_file"
     prompt PORT          "HTTP port"                   "$DEFAULT_PORT"
@@ -160,9 +163,28 @@ wizard() {
     # Detect current user (the one who ran sudo)
     local default_user="${SUDO_USER:-$(whoami)}"
     prompt RUN_USER "Run as user" "$default_user"
+    if [[ ! "$SERVICE_NAME" =~ ^[a-zA-Z0-9_-]+$ ]] ||
+       [[ ! "$RUN_USER" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*[$]?$ ]]; then
+        error "Invalid service name or user."
+        exit 1
+    fi
+    for path in "$INSTALL_DIR" "$CONFIG_DIR" "$DATA_DIR" "$ENV_FILE"; do
+        if [[ ! "$path" =~ ^/[a-zA-Z0-9_./-]+$ ]]; then
+            error "Service paths must be absolute and contain no spaces or shell metacharacters."
+            exit 1
+        fi
+    done
+    if [[ ! "$PORT" =~ ^[0-9]+$ ]] || (( PORT < 1 || PORT > 65535 )); then
+        error "HTTP port must be between 1 and 65535."
+        exit 1
+    fi
+    case "$LOG_LEVEL" in
+        DEBUG|INFO|WARN|ERROR) ;;
+        *) error "Invalid log level."; exit 1 ;;
+    esac
 
     # Config deployment mode
-    if [[ -d "${PROJECT_DIR}/configs" ]]; then
+    if [[ -d "${PROJECT_DIR}/configs" && "$CONFIG_DIR" != *.yaml && "$CONFIG_DIR" != *.yml ]]; then
         echo ""
         info "How should config files be deployed to ${CONFIG_DIR}?"
         echo "  copy    — copy files (edit in ${CONFIG_DIR}, use '$0 sync' to re-copy from source)"
@@ -222,7 +244,14 @@ do_install() {
 
     # Create directories
     info "Creating directories..."
-    mkdir -p "$INSTALL_DIR" "$CONFIG_DIR" "$DATA_DIR" "$(dirname "$ENV_FILE")"
+    mkdir -p "$INSTALL_DIR" "$DATA_DIR" "$(dirname "$ENV_FILE")"
+    local single_file=false
+    if [[ "$CONFIG_DIR" == *.yaml || "$CONFIG_DIR" == *.yml ]]; then
+        single_file=true
+        mkdir -p "$(dirname "$CONFIG_DIR")"
+    else
+        mkdir -p "$CONFIG_DIR"
+    fi
 
     # Copy binary
     info "Installing binary to ${bin_dest}..."
@@ -230,7 +259,16 @@ do_install() {
     chmod 755 "$bin_dest"
 
     # Deploy config files
-    if [[ -d "${PROJECT_DIR}/configs" ]]; then
+    if [[ "$single_file" == true ]]; then
+        if [[ ! -f "${PROJECT_DIR}/config.yaml" ]]; then
+            error "Create config.yaml from config.yaml.example before installation."
+            exit 1
+        fi
+        if [[ ! -e "$CONFIG_DIR" ]]; then
+            cp "${PROJECT_DIR}/config.yaml" "$CONFIG_DIR"
+            chmod 600 "$CONFIG_DIR"
+        fi
+    elif [[ -d "${PROJECT_DIR}/configs" ]]; then
         if [[ "$CONFIG_MODE" == "symlink" ]]; then
             # Remove target dir if empty and create symlink to source
             if [[ -d "$CONFIG_DIR" ]] && [[ ! "$(ls -A "$CONFIG_DIR" 2>/dev/null)" ]]; then
@@ -294,13 +332,14 @@ Wants=network-online.target
 Type=simple
 User=${RUN_USER}
 WorkingDirectory=${DATA_DIR}
+Environment=DATA_DIR=${DATA_DIR}
 EnvironmentFile=-${ENV_FILE}
 ExecStart=${bin_dest} -config ${CONFIG_DIR} -port ${PORT} -log-level ${LOG_LEVEL}
 # A miner is meant to run continuously, and the updater exits with code 0 once
 # the new binary is in place, so the unit must restart on a clean exit too.
 Restart=always
 RestartSec=10
-TimeoutStopSec=30
+TimeoutStopSec=40
 
 # Hardening
 NoNewPrivileges=true
@@ -349,7 +388,7 @@ EOF
 install_openrc() {
     local bin_dest="$1"
     local init_script="/etc/init.d/${SERVICE_NAME}"
-    local log_file="${DEFAULT_OPENRC_LOG_DIR}/${SERVICE_NAME}.log"
+    local log_file="${DATA_DIR}/${SERVICE_NAME}.log"
 
     # Create log file with correct ownership
     info "Creating log file at ${log_file}..."
@@ -378,6 +417,7 @@ respawn_delay=10
 
 # Load environment variables
 start_pre() {
+    export DATA_DIR="${DATA_DIR}"
     if [ -f "${ENV_FILE}" ]; then
         set -a
         # shellcheck disable=SC1091

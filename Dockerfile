@@ -1,5 +1,5 @@
 # Stage 1: Build
-FROM golang:1.25-alpine AS builder
+FROM golang:1.25.7-alpine AS builder
 
 RUN apk add --no-cache git ca-certificates
 
@@ -26,12 +26,16 @@ COPY --from=builder /twitch-miner-go /twitch-miner-go
 # Only the example config is copied; real configs are mounted via volume or
 # created at runtime. .dockerignore already keeps them out of the build context.
 COPY --from=builder /app/configs/example.yaml.example /configs/example.yaml.example
+COPY --from=builder /app/config.yaml.example /app/config.yaml.example
+
+WORKDIR /app
 
 EXPOSE 8080
 
 # The container is headless (no desktop/DBus session); the system tray icon
 # has no surface to attach to, so it is disabled by default.
 ENV NO_TRAY=true
+ENV DATA_DIR=/data
 
 ENTRYPOINT ["/twitch-miner-go"]
-CMD ["-config", "/configs", "-port", "8080"]
+CMD ["-config", "/app/config.yaml", "-port", "8080"]
