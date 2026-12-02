@@ -1,8 +1,9 @@
 # Portability implementation verification
 
-Date: 2026-12-02. Scope: approved Stage 2 portability design, including an
-isolated idle Docker smoke test on Ubuntu VPS. This is not a live-account,
-session-transfer, or 24-hour acceptance report.
+Date: 2026-12-02. Scope: approved Stage 2 portability design, an isolated idle
+Docker smoke test on Ubuntu VPS, and a separately authorized Twitch login and
+saved-session reuse test. Full mining, migration, and 24-hour acceptance remain
+incomplete.
 
 ## Implemented
 
@@ -80,12 +81,40 @@ It did not exercise a container restart/recreation with saved account cookies.
 An idle HTTP 503 is an intentional readiness result, not successful Twitch
 authentication. No account miners or channel-point collection were started.
 
+## Isolated Twitch authentication and saved-session reuse
+
+The operator authorized a test-account login and confirmed it on Twitch's
+official activation page. A temporary test-only Go overlay instantiated the
+existing authenticator without starting the miner application. The probe was
+compiled locally and run inside the previously built runtime image; no permanent
+auth-only product command or production-code change was introduced.
+
+The probe allowed HTTP requests only to Twitch's device-code, token, and token
+validation endpoints. It did not start miners, predictions, chat clients,
+notifications, dashboards, or telemetry. Authenticator logs and console output
+were suppressed; private status files contained only allowlisted status fields.
+No OAuth token or cookie value was inspected or copied into this report.
+
+| Check | Result |
+| --- | --- |
+| First login | Twitch device-code authorization completed; token validation returned HTTP 200 and the configured account identity matched |
+| Session persistence | Existing authenticator saved the cookie file in a private mounted data directory; metadata confirmed a nonempty file with mode 0600 |
+| New-container reuse | A second, newly created container used the same data mount with `SetSkipUnauth(true)`; authentication succeeded without another activation code |
+| New-container validation | Twitch validation returned HTTP 200; the probe reported `authenticated`, `cookie_saved: true`, and `reuse_only: true` |
+| Process isolation | Neither auth probe published any host ports; root filesystem was read-only, capabilities dropped, and no miner entrypoint was executed |
+| Final state | Both auth probes exited with code 0 and no OOM kill; the original idle test container was also stopped; zero running containers remained |
+
+Generated session credentials remain only in the private VPS test data directory.
+This test confirms the existing authentication module and saved-session reuse,
+not a configured full-miner startup or transfer of an existing Replit session.
+
 ## Not executed and remaining limitations
 
-- No real Twitch authorization, token reuse against Twitch, reward mining,
-  network-disconnect recovery test, or 24-hour run.
-- No migration of an existing authenticated installation to the VPS, and no
-  verification that a Twitch session survives container restart or recreation.
+- No channel-point/reward mining, predictions, drops, network-disconnect recovery
+  test, or 24-hour run.
+- No migration of an existing authenticated installation from Replit to the VPS,
+  and no full-miner restart test using the saved session. Session reuse above
+  was verified with an authentication-only probe in a new container.
 - No real systemd/OpenRC installation or service restart.
 - `golangci-lint` and `graphify` are unavailable in this workspace; they were not
   installed or claimed as passed.
