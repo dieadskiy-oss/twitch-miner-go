@@ -137,10 +137,40 @@ increase was caused solely by these 29 requests; Twitch's independent reward
 timing can vary. It does not establish sustained reconnect behavior, multiple
 channel fairness, restart behavior of the full miner, or 24-hour stability.
 
+## PubSub recovery after an isolated network outage
+
+The operator separately authorized a live reconnection test. A temporary probe
+used the existing PubSub connection pool with exactly one acknowledged
+authenticated-user community-points topic and a no-op message handler. It did
+not start the full miner, channel point claims, chat, drops, predictions, or
+notifications.
+
+The probe was the only container on a temporary dedicated Docker bridge. It had
+no host port mappings, a read-only root filesystem, the saved cookie directory
+mounted read-only, dropped Linux capabilities, and CPU/memory/PID limits. Only
+that container was disconnected from the bridge; no host firewall rule or
+VPS-wide network interface was changed.
+
+| Check | Result |
+| --- | --- |
+| Initial connection | Twitch accepted one authenticated user-points topic |
+| Injected outage | The probe container remained off its dedicated bridge until the existing heartbeat/dead-socket timer detected the broken connection; that product threshold is governed by a four-minute ping interval and five minutes without a PONG |
+| Pool behavior | The existing PubSub pool created one replacement connection automatically |
+| Topic recovery | The replacement connection sent and received the topic subscription acknowledgement; the probe found no subscription rejection |
+| Reconnection after network restoration | 3 seconds from restoring the bridge until the new socket and topic were confirmed ready |
+| Probe result | `reconnected`, topic restored, one connection; process exit 0 with no OOM kill |
+| Cleanup | The temporary test container and dedicated bridge were removed; zero containers are running |
+
+The time waiting to detect the outage was approximately eight minutes because
+the existing implementation checks for a dead PubSub connection on its
+four-minute heartbeat timer. The three-second recovery measurement starts after
+the network was restored; it is not the total outage detection time.
+
 ## Not executed and remaining limitations
 
-- Predictions, drop claims, network-disconnect recovery test, and 24-hour run
-  remain untested.
+- Predictions and drop claims remain untested.
+- IRC chat-server reconnection, repeated/flapping outages, and 24-hour stability
+  remain untested. PubSub recovery was tested once with one topic.
 - No migration of an existing authenticated installation from Replit to the VPS,
   and no full-miner restart test using the saved session. Session reuse above
   was verified with an authentication-only probe in a new container.
