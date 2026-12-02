@@ -108,10 +108,39 @@ Generated session credentials remain only in the private VPS test data directory
 This test confirms the existing authentication module and saved-session reuse,
 not a configured full-miner startup or transfer of an existing Replit session.
 
+## Ten-minute watch-only live test
+
+The operator separately requested a ten-minute viewing and point-balance test
+of `BadgeTracker`. The channel was confirmed live and the read-only channel
+points context returned an initial balance before the timed test. The
+`LoadChannelPointsContext` method was deliberately not called because it can
+claim an available bonus. Instead, an isolated probe read the balance directly
+and called the existing minute-watched/HLS segment submission method for that
+single channel.
+
+| Check | Result |
+| --- | --- |
+| Target stream | `BadgeTracker` was live |
+| Initial balance | 4,950 points |
+| Duration | 600 seconds |
+| Successful watch events | 29 |
+| Watch submission errors | 0 |
+| Final balance | 4,970 points |
+| Observed change | +20 points during the test |
+| Other application actions | No predictions, raids, drops, bonus claims, chat, notifications, or full miner services |
+| Probe container | Isolated from host ports, read-only root filesystem, 128 MiB memory and 0.5 CPU limits; exited 0 without OOM |
+| Final state | Probe exited; zero running Docker containers remain |
+
+This is a positive live test of the watch request path and observed account
+balance increase for one ten-minute window. It does not prove that every point
+increase was caused solely by these 29 requests; Twitch's independent reward
+timing can vary. It does not establish sustained reconnect behavior, multiple
+channel fairness, restart behavior of the full miner, or 24-hour stability.
+
 ## Not executed and remaining limitations
 
-- No channel-point/reward mining, predictions, drops, network-disconnect recovery
-  test, or 24-hour run.
+- Predictions, drop claims, network-disconnect recovery test, and 24-hour run
+  remain untested.
 - No migration of an existing authenticated installation from Replit to the VPS,
   and no full-miner restart test using the saved session. Session reuse above
   was verified with an authentication-only probe in a new container.
@@ -130,4 +159,4 @@ not a configured full-miner startup or transfer of an existing Replit session.
 - Existing public upstream documentation remains below the Russian README
   instructions; fork-specific instructions and `DEPLOY.md` take precedence.
 - No Stage 3 features, automatic upstream updates, or permanent live-account
-  deployment were performed. The isolated idle test container is stopped.
+  deployment were performed. All isolated test containers are stopped.
