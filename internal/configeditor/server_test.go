@@ -175,7 +175,7 @@ func TestGetAccountNotFound(t *testing.T) {
 
 // ── Secret stripping ──────────────────────────────────────────────────────────
 
-func TestGetAccountStripsSecrets(t *testing.T) {
+func TestGetAccountRejectsLegacySecrets(t *testing.T) {
 	srv, dir := newTestServer(t)
 	writeYAML(t, dir, "secretuser", `
 streamers:
@@ -192,26 +192,17 @@ notifications:
     events: []
 `)
 	rr := apiRequest(t, srv, "GET", "/api/accounts/secretuser", nil)
-	var cfg map[string]any
-	json.Unmarshal(rr.Body.Bytes(), &cfg)
-
-	notif, _ := cfg["notifications"].(map[string]any)
-	tg, _ := notif["telegram"].(map[string]any)
-	if _, hasToken := tg["token"]; hasToken {
-		t.Error("telegram token must be stripped from GET response")
+	if rr.Code != http.StatusInternalServerError {
+		t.Fatalf("expected legacy config rejection, got %d", rr.Code)
 	}
-	if _, hasChatID := tg["chat_id"]; hasChatID {
-		t.Error("telegram chat_id must be stripped from GET response")
-	}
-	dc, _ := notif["discord"].(map[string]any)
-	if _, hasWebhook := dc["webhook_url"]; hasWebhook {
-		t.Error("discord webhook_url must be stripped from GET response")
+	if bytes.Contains(rr.Body.Bytes(), []byte("bot-secret-token")) || bytes.Contains(rr.Body.Bytes(), []byte("/webhooks/secret")) {
+		t.Fatal("legacy config error exposed a secret")
 	}
 }
 
 // ── Update account ────────────────────────────────────────────────────────────
 
-func TestUpdateAccountPreservesSecrets(t *testing.T) {
+func TestUpdateAccountRequiresManualSecretMigration(t *testing.T) {
 	srv, dir := newTestServer(t)
 	writeYAML(t, dir, "bob", `
 streamers:
@@ -223,7 +214,7 @@ notifications:
     chat_id: "42"
     events: []
 `)
-	// PUT without token/chat_id (as frontend would send after GET stripping)
+	// A legacy file must not be rewritten before the operator migrates secrets.
 	body := map[string]any{
 		"config": map[string]any{
 			"streamers": []any{map[string]any{"username": "s1"}},
@@ -236,11 +227,11 @@ notifications:
 		},
 	}
 	rr := apiRequest(t, srv, "PUT", "/api/accounts/bob", body)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	if rr.Code != http.StatusInternalServerError {
+		t.Fatalf("expected legacy config rejection, got %d: %s", rr.Code, rr.Body.String())
 	}
 
-	// Re-load raw YAML and verify secrets are still there
+	// Rejected edits must not silently remove the old credentials.
 	raw, _ := os.ReadFile(filepath.Join(dir, "bob.yaml"))
 	content := string(raw)
 	if !bytes.Contains(raw, []byte("original-token")) {

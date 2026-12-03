@@ -20,6 +20,23 @@ func healthResponse(t *testing.T, s *AnalyticsServer) (int, map[string]string) {
 	return rec.Code, body
 }
 
+func TestHealthzAliasBypassesDashboardAuth(t *testing.T) {
+	s := NewAnalyticsServer(":0", newTestLogger(t), nil, "test-api-key")
+	s.SetMinerCountFunc(func() int { return 1 })
+	for _, path := range []string{"/health", "/healthz"} {
+		rec := httptest.NewRecorder()
+		s.srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: expected unauthenticated health probe, got %d", path, rec.Code)
+		}
+	}
+	rec := httptest.NewRecorder()
+	s.srv.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/accounts", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("dashboard auth must remain enabled, got %d", rec.Code)
+	}
+}
+
 func TestHealthDegradedWhenNoMinersRunning(t *testing.T) {
 	s := NewAnalyticsServer(":0", newTestLogger(t), nil, "")
 	s.SetMinerCountFunc(func() int { return 0 })

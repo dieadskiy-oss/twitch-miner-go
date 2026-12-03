@@ -146,23 +146,23 @@ func (a *Authenticator) sendLoginRequest(ctx context.Context, payload map[string
 }
 
 func (a *Authenticator) finalizeLogin(ctx context.Context, token string) error {
-	a.authToken = token
+	a.setAuthToken(token)
 
 	if err := a.validateToken(ctx); err != nil {
 		return fmt.Errorf("login succeeded but token validation failed: %w", err)
 	}
 
 	a.log.Info("Successfully authenticated via password login",
-		"username", a.username, "user_id", a.userID)
+		"username", a.username, "user_id", a.UserID())
 
 	a.saveCookies()
 	return nil
 }
 
 func (a *Authenticator) saveCookies() {
-	a.cookieJar.Set("auth-token", a.authToken)
-	if a.userID != "" {
-		a.cookieJar.Set("persistent", a.userID)
+	a.cookieJar.Set("auth-token", a.AuthToken())
+	if userID := a.UserID(); userID != "" {
+		a.cookieJar.Set("persistent", userID)
 	}
 	if err := a.cookieJar.Save(a.cookieFile); err != nil {
 		a.log.Warn("Failed to save cookies", "error", err)

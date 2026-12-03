@@ -23,6 +23,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/Guliveer/twitch-miner-go/internal/datadir"
 )
 
 // defaultTelemetryURL is the default telemetry server URL compiled into the
@@ -77,10 +79,7 @@ func LoadConfigFromEnv(log *slog.Logger) (*Config, error) {
 
 	apiKey := os.Getenv(envHeartbeatAPIKey)
 
-	dataDir := os.Getenv(envDataDir)
-	if dataDir == "" {
-		dataDir = "."
-	}
+	dataDir := datadir.Root()
 
 	instanceID, err := loadOrGenerateInstanceID(dataDir)
 	if err != nil {

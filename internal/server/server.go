@@ -99,6 +99,7 @@ func NewAnalyticsServer(addr string, log *logger.Logger, auth *DashboardAuth, ap
 	mux.HandleFunc("GET /", s.handleDashboard)
 	mux.HandleFunc("GET /logs", s.handleLogs)
 	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /api/streamers", s.handleStreamers)
 	mux.HandleFunc("GET /api/streamer/{name}", s.handleStreamer)
 	mux.HandleFunc("GET /api/stats", s.handleStats)

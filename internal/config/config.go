@@ -21,7 +21,7 @@ import (
 func parseProxyURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("invalid proxy URL")
 	}
 	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5" {
 		return nil, fmt.Errorf("unsupported proxy scheme %q (use http, https, or socks5)", u.Scheme)
@@ -55,6 +55,9 @@ func LoadAccountConfig(path string) (*AccountConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading config file %s: %w", path, err)
 	}
+	if err := ValidateNoInlineSecretsYAML(data); err != nil {
+		return nil, fmt.Errorf("checking secrets in config file %s: %w", path, err)
+	}
 
 	var cfg AccountConfig
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
@@ -77,6 +80,13 @@ func LoadAccountConfig(path string) (*AccountConfig, error) {
 // .yaml.example) is ignored by the extension check.
 // The username for each account is derived from the config filename.
 func LoadAllAccountConfigs(dir string) ([]*AccountConfig, error) {
+	if IsConfigFile(dir) {
+		data, err := os.ReadFile(dir)
+		if err != nil {
+			return nil, fmt.Errorf("reading config document: %w", err)
+		}
+		return ParseAccountDocument(data)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("reading config directory %s: %w", dir, err)
@@ -91,6 +101,10 @@ func LoadAllAccountConfigs(dir string) ([]*AccountConfig, error) {
 		name := entry.Name()
 		ext := filepath.Ext(name)
 		if ext != ".yaml" && ext != ".yml" {
+			continue
+		}
+		if isOwnerAccount(strings.TrimSuffix(name, ext)) && os.Getenv("RUN_OWNER_ACCOUNTS") != "true" {
+			skippedOwner++
 			continue
 		}
 
@@ -185,6 +199,11 @@ func getEnv(key, username string) string {
 // then falls back to the global key KEY (without suffix).
 func applyEnvOverrides(cfg *AccountConfig) {
 	username := cfg.Username
+	cfg.Auth.AuthToken = getEnv("TWITCH_AUTH_TOKEN", username)
+	cfg.Auth.Password = getEnv("TWITCH_PASSWORD", username)
+	if proxy := getEnv("PROXY", username); proxy != "" {
+		cfg.Proxy = proxy
+	}
 
 	if cfg.Notifications.Telegram != nil {
 		if envValue := getEnv("TELEGRAM_TOKEN", username); envValue != "" {
@@ -250,6 +269,9 @@ func AccountConfigToJSON(cfg *AccountConfig) (string, error) {
 // AccountConfigFromJSON parses a JSON blob into an AccountConfig and applies the
 // same defaults and env-var overrides as LoadAccountConfig.
 func AccountConfigFromJSON(username, jsonBlob string) (*AccountConfig, error) {
+	if err := ValidateNoInlineSecretsJSON([]byte(jsonBlob)); err != nil {
+		return nil, fmt.Errorf("checking secrets in account config for %s: %w", username, err)
+	}
 	var cfg AccountConfig
 	if err := json.Unmarshal([]byte(jsonBlob), &cfg); err != nil {
 		return nil, fmt.Errorf("parsing account config for %s: %w", username, err)

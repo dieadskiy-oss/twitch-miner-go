@@ -1,10 +1,13 @@
 services:
   twitch-miner-go:
-    # Override image in .env with TWITCH_MINER_IMAGE variable
-    image: ${TWITCH_MINER_IMAGE:-ghcr.io/guliveer/twitch-miner-go:latest}
+    # Build this fork, not the original project's published image.
+    build:
+      context: .
+    image: ${TWITCH_MINER_IMAGE:-twitch-miner-go:local}
+    pull_policy: ${TWITCH_MINER_PULL_POLICY:-build}
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     env_file:
       - .env
     environment:
@@ -16,14 +19,17 @@ services:
       LOG_NO_TIME: "true"
       # Optional: Set COOKIE_ENCRYPTION_KEY in .env to encrypt cookies at rest (./tools/gen-cookie-key.sh)
     volumes:
-      - ./configs:/configs:ro
-      - twitch-miner-data:/data
+      - type: bind
+        source: ./config.yaml
+        target: /app/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./data:/data
+    stop_grace_period: 40s
     healthcheck:
-      test: ["CMD", "/twitch-miner-go", "-healthcheck-url", "http://127.0.0.1:8080/health"]
+      test: ["CMD", "/twitch-miner-go", "-healthcheck-url", "http://127.0.0.1:8080/healthz"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 15s
-
-volumes:
-  twitch-miner-data:

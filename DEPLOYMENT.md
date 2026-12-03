@@ -1,3 +1,10 @@
+# Fork deployment
+
+For this fork's single-file configuration, secret migration, session transfer,
+and Docker/native entry points, use [DEPLOY.md](DEPLOY.md).
+The legacy directory installer is retained. Instructions below describe upstream
+behavior and may differ from this fork's new defaults.
+
 # Deployment Guide
 
 This project supports multiple deployment strategies with modular CI/CD pipelines. Choose the approach that fits your infrastructure.

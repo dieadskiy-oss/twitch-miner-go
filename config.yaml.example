@@ -1,0 +1,16 @@
+# Copy to config.yaml. Credentials belong only in .env.
+# Each account can use the settings documented in configs/example.yaml.example,
+# except notification credentials, which must be environment variables.
+accounts:
+  - username: your_twitch_username
+    max_watch_streams: 2
+    followers:
+      enabled: true
+      order: ASC
+    features:
+      claim_drops_startup: true
+      enable_analytics: true
+    notifications:
+      telegram:
+        enabled: false
+        events: []

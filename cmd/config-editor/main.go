@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 
+	"github.com/Guliveer/twitch-miner-go/internal/config"
 	"github.com/Guliveer/twitch-miner-go/internal/configeditor"
 )
 
@@ -19,13 +21,18 @@ func main() {
 		noBrowser bool
 	)
 
-	flag.StringVar(&configDir, "config", "configs", "Path to the configs directory")
+	flag.StringVar(&configDir, "config", "", "Path to config.yaml or legacy directory (CONFIG_PATH)")
 	flag.IntVar(&port, "port", 3000, "HTTP port for web mode")
 	flag.BoolVar(&tui, "tui", false, "Launch TUI mode instead of the web server")
 	flag.BoolVar(&noBrowser, "no-browser", false, "Web mode: don't auto-open the browser")
 	flag.Parse()
+	configDir = config.ResolveConfigPath(configDir)
 
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
+	parent := configDir
+	if config.IsConfigFile(configDir) {
+		parent = filepath.Dir(configDir)
+	}
+	if err := os.MkdirAll(parent, 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "error: cannot create config directory %q: %v\n", configDir, err)
 		os.Exit(1)
 	}
@@ -39,7 +46,7 @@ func main() {
 	}
 
 	srv := configeditor.NewServer(configDir)
-	addr := fmt.Sprintf(":%d", port)
+	addr := fmt.Sprintf("localhost:%d", port)
 	url := fmt.Sprintf("http://localhost:%d", port)
 
 	fmt.Printf("\n  Config Editor running at %s\n", url)

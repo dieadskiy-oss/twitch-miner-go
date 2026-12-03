@@ -17,6 +17,29 @@ type fakeStore struct {
 	changes chan struct{}
 }
 
+func TestAccountsAPIRejectsInlineCredentialsWithoutSaving(t *testing.T) {
+	st := newFakeStore()
+	s := newTestAccountsServer(t, st)
+	body := map[string]any{
+		"username":      "alice",
+		"followers":     map[string]any{"enabled": true},
+		"notifications": map[string]any{"telegram": map[string]any{"token": "private-test-value"}},
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPut} {
+		path := "/api/accounts"
+		if method == http.MethodPut {
+			path += "/alice"
+		}
+		rr := accountsRequest(t, s, method, path, body)
+		if rr.Code != http.StatusBadRequest || len(st.rows) != 0 {
+			t.Fatalf("%s persisted inline secrets: %d", method, rr.Code)
+		}
+		if bytes.Contains(rr.Body.Bytes(), []byte("private-test-value")) {
+			t.Fatal("error included credential")
+		}
+	}
+}
+
 func newFakeStore() *fakeStore {
 	return &fakeStore{
 		rows:    make(map[string]store.AccountRow),
@@ -52,7 +75,7 @@ func (f *fakeStore) DeleteAccount(username string) error {
 func (f *fakeStore) Ping() error { return nil }
 
 func (f *fakeStore) TouchLastStartedAt(string) error { return nil }
-func (f *fakeStore) Changes() <-chan struct{}         { return f.changes }
+func (f *fakeStore) Changes() <-chan struct{}        { return f.changes }
 func (f *fakeStore) Close() error                    { return nil }
 
 // newTestAccountsServer returns a server with the given store wired in and a

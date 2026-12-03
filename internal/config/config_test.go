@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Guliveer/twitch-miner-go/internal/constants"
+	"gopkg.in/yaml.v3"
 )
 
 func TestApplyDefaultsSetsMaxWatchStreams(t *testing.T) {
@@ -97,5 +99,91 @@ func TestLoadAllAccountConfigsReportsOwnerAccountsSkipped(t *testing.T) {
 	}
 	if len(cfgs) != 1 {
 		t.Fatalf("expected 1 config, got %d", len(cfgs))
+	}
+}
+
+func TestLoadAccountConfigRejectsInlineSecrets(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "alice.yaml")
+	content := `streamers:
+  - username: channel
+notifications:
+  telegram:
+    enabled: true
+    token: "must-not-appear-in-error"
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	_, err := LoadAccountConfig(path)
+	if err == nil {
+		t.Fatal("expected inline notification credentials to be rejected")
+	}
+	if strings.Contains(err.Error(), "must-not-appear-in-error") {
+		t.Fatal("error must not include the secret value")
+	}
+	if !strings.Contains(err.Error(), "notifications.telegram.token") {
+		t.Fatalf("expected actionable secret field path, got %q", err)
+	}
+}
+
+func TestAccountConfigFromJSONRejectsInlineSecrets(t *testing.T) {
+	_, err := AccountConfigFromJSON("alice", `{
+		"streamers": [{"username": "channel"}],
+		"notifications": {
+			"telegram": {
+				"enabled": true,
+				"token": "must-not-appear-in-error"
+			}
+		}
+	}`)
+	if err == nil {
+		t.Fatal("expected inline notification credentials to be rejected")
+	}
+	if strings.Contains(err.Error(), "must-not-appear-in-error") {
+		t.Fatal("error must not include the secret value")
+	}
+	if !strings.Contains(err.Error(), "notifications.telegram.token") {
+		t.Fatalf("expected actionable secret field path, got %q", err)
+	}
+}
+
+func TestAccountConfigToJSONNeverSerializesSecrets(t *testing.T) {
+	cfg := &AccountConfig{
+		Username: "alice",
+		Notifications: NotificationsConfig{
+			Telegram: &TelegramConfig{Token: "private-token", ChatID: "private-chat"},
+			Discord:  &DiscordConfig{WebhookURL: "https://example.invalid/private"},
+		},
+		Auth: AuthConfig{AuthToken: "private-auth", Password: "private-password"},
+	}
+
+	encoded, err := AccountConfigToJSON(cfg)
+	if err != nil {
+		t.Fatalf("serialize config: %v", err)
+	}
+	for _, secret := range []string{
+		"private-token",
+		"private-chat",
+		"example.invalid/private",
+		"private-auth",
+		"private-password",
+	} {
+		if strings.Contains(encoded, secret) {
+			t.Fatalf("serialized JSON exposed secret %q: %s", secret, encoded)
+		}
+	}
+}
+
+func TestAccountMarshallingNeverExposesAuthenticatedProxy(t *testing.T) {
+	cfg := &AccountConfig{Username: "alice", Proxy: "http://private-user:private-pass@localhost:9000"}
+	for _, marshal := range []func(any) ([]byte, error){json.Marshal, yaml.Marshal} {
+		data, err := marshal(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "private-pass") || strings.Contains(string(data), "private-user") {
+			t.Fatal("authenticated proxy exposed by serialization")
+		}
 	}
 }

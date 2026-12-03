@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -42,7 +43,6 @@ func (s *AnalyticsServer) handleListAccounts(w http.ResponseWriter, r *http.Requ
 	}
 	writeJSON(w, http.StatusOK, out)
 }
-
 
 // handleGetAccount GET /api/accounts/{username}
 func (s *AnalyticsServer) handleGetAccount(w http.ResponseWriter, r *http.Request) {
@@ -99,7 +99,7 @@ func (s *AnalyticsServer) handleCreateAccount(w http.ResponseWriter, r *http.Req
 	}
 
 	var cfg config.AccountConfig
-	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+	if err := decodeSafeAccount(r, &cfg); err != nil {
 		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -146,7 +146,7 @@ func (s *AnalyticsServer) handleUpdateAccount(w http.ResponseWriter, r *http.Req
 	}
 
 	var cfg config.AccountConfig
-	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+	if err := decodeSafeAccount(r, &cfg); err != nil {
 		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -174,6 +174,20 @@ func (s *AnalyticsServer) handleUpdateAccount(w http.ResponseWriter, r *http.Req
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func decodeSafeAccount(r *http.Request, cfg *config.AccountConfig) error {
+	var raw json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+		return fmt.Errorf("invalid configuration JSON")
+	}
+	if err := config.ValidateNoInlineSecretsJSON(raw); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, cfg); err != nil {
+		return fmt.Errorf("invalid account configuration")
+	}
+	return nil
 }
 
 // handleDeleteAccount DELETE /api/accounts/{username}

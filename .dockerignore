@@ -7,6 +7,11 @@
 Dockerfile
 fly.toml
 cookies/
+data/
+.env
+.env.*
+config.yaml
+config.yml
 analytics/
 tools/
 # Real account configs are mounted at runtime and must never enter the image.
