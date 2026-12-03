@@ -30,6 +30,9 @@ var ErrSkippedUnauth = errors.New("skipping unauthenticated account")
 // It is safe for concurrent use.
 type Authenticator struct {
 	mu sync.RWMutex
+	// authFlowMu serializes Login and RefreshToken without holding mu across
+	// network calls that update the protected credential state.
+	authFlowMu sync.Mutex
 
 	username      string
 	authToken     string
@@ -107,7 +110,9 @@ func NewForTest(userID string) *Authenticator {
 }
 
 func (a *Authenticator) SetSkipUnauth(skip bool) {
+	a.mu.Lock()
 	a.skipUnauth = skip
+	a.mu.Unlock()
 }
 
 // Login performs the authentication flow with the following priority:
@@ -117,8 +122,8 @@ func (a *Authenticator) SetSkipUnauth(skip bool) {
 //  3. Password from config/env var (TWITCH_PASSWORD_<USERNAME>) → login → save → success
 //  4. Device Code Flow (TV-style login) → display code → poll → save → success
 func (a *Authenticator) Login(ctx context.Context) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.authFlowMu.Lock()
+	defer a.authFlowMu.Unlock()
 
 	if CookieFileExists(a.cookieFile) {
 		if os.Getenv("DATA_DIR") != "" {
@@ -131,19 +136,19 @@ func (a *Authenticator) Login(ctx context.Context) error {
 		} else {
 			token := a.cookieJar.Get("auth-token")
 			if token != "" {
-				a.authToken = token
+				a.setAuthToken(token)
 				if err := a.validateToken(ctx); err == nil {
 					a.log.Info("Successfully authenticated from cookies",
-						"username", a.username, "user_id", a.userID)
+						"username", a.username, "user_id", a.UserID())
 					a.maybeEncryptCookieFile()
 					return nil
 				}
 				a.log.Warn("Cached token is invalid, will try refresh")
-				a.authToken = ""
+				a.setAuthToken("")
 
 				if err := a.refreshAccessToken(ctx); err == nil {
 					a.log.Info("Successfully authenticated via token refresh",
-						"username", a.username, "user_id", a.userID)
+						"username", a.username, "user_id", a.UserID())
 					return nil
 				}
 				a.log.Warn("Token refresh failed, will try other methods")
@@ -153,13 +158,13 @@ func (a *Authenticator) Login(ctx context.Context) error {
 
 	if a.cfg.AuthToken != "" {
 		a.log.Info("Using auth token from config/environment")
-		a.authToken = a.cfg.AuthToken
+		a.setAuthToken(a.cfg.AuthToken)
 		if err := a.validateToken(ctx); err != nil {
 			a.log.Warn("Auth token from config is invalid, will try other methods", "error", err)
-			a.authToken = ""
+			a.setAuthToken("")
 		} else {
 			a.log.Info("Successfully authenticated with config auth token",
-				"username", a.username, "user_id", a.userID)
+				"username", a.username, "user_id", a.UserID())
 			a.saveCookies()
 			return nil
 		}
@@ -168,13 +173,13 @@ func (a *Authenticator) Login(ctx context.Context) error {
 	envKey := "TWITCH_AUTH_TOKEN_" + strings.ToUpper(strings.ReplaceAll(a.username, "-", "_"))
 	if envToken := os.Getenv(envKey); envToken != "" && envToken != a.cfg.AuthToken {
 		a.log.Info("Using auth token from environment variable", "env", envKey)
-		a.authToken = envToken
+		a.setAuthToken(envToken)
 		if err := a.validateToken(ctx); err != nil {
 			a.log.Warn("Auth token from env is invalid, will try other methods", "error", err)
-			a.authToken = ""
+			a.setAuthToken("")
 		} else {
 			a.log.Info("Successfully authenticated with env auth token",
-				"username", a.username, "user_id", a.userID)
+				"username", a.username, "user_id", a.UserID())
 			a.saveCookies()
 			return nil
 		}
@@ -194,7 +199,10 @@ func (a *Authenticator) Login(ctx context.Context) error {
 		}
 	}
 
-	if a.skipUnauth {
+	a.mu.RLock()
+	skipUnauth := a.skipUnauth
+	a.mu.RUnlock()
+	if skipUnauth {
 		a.log.Warn("No valid credentials found, skipping account", "account", a.username, "flag", "-skip-unauth")
 		return ErrSkippedUnauth
 	}
@@ -216,7 +224,7 @@ func (a *Authenticator) validateToken(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create validate request: %w", err)
 	}
-	req.Header.Set("Authorization", "OAuth "+a.authToken)
+	req.Header.Set("Authorization", "OAuth "+a.AuthToken())
 
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
@@ -241,7 +249,9 @@ func (a *Authenticator) validateToken(ctx context.Context) error {
 			result.Login, a.username)
 	}
 
+	a.mu.Lock()
 	a.userID = result.UserID
+	a.mu.Unlock()
 	return nil
 }
 
@@ -250,6 +260,12 @@ func (a *Authenticator) AuthToken() string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.authToken
+}
+
+func (a *Authenticator) setAuthToken(token string) {
+	a.mu.Lock()
+	a.authToken = token
+	a.mu.Unlock()
 }
 
 // UserID returns the authenticated user's Twitch numeric ID.
@@ -389,8 +405,8 @@ func (a *Authenticator) FetchIntegrityToken(ctx context.Context) (string, error)
 // refresh token. It is safe for concurrent use and is intended to be called
 // when PubSub receives ERR_BADAUTH, indicating the token has expired.
 func (a *Authenticator) RefreshToken(ctx context.Context) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.authFlowMu.Lock()
+	defer a.authFlowMu.Unlock()
 	return a.refreshAccessToken(ctx)
 }
 
