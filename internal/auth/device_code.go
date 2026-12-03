@@ -82,18 +82,18 @@ func (a *Authenticator) loginWithDeviceCode(ctx context.Context) error {
 		return fmt.Errorf("polling for token: %w", err)
 	}
 
-	a.authToken = tokenResp.AccessToken
+	a.setAuthToken(tokenResp.AccessToken)
 
 	if err := a.validateToken(ctx); err != nil {
 		return fmt.Errorf("device code login succeeded but token validation failed: %w", err)
 	}
 
-	a.cookieJar.Set("auth-token", a.authToken)
+	a.cookieJar.Set("auth-token", a.AuthToken())
 	if tokenResp.RefreshToken != "" {
 		a.cookieJar.Set("refresh-token", tokenResp.RefreshToken)
 	}
-	if a.userID != "" {
-		a.cookieJar.Set("persistent", a.userID)
+	if userID := a.UserID(); userID != "" {
+		a.cookieJar.Set("persistent", userID)
 	}
 	if err := a.cookieJar.Save(a.cookieFile); err != nil {
 		a.log.Warn("Failed to save cookies", "error", err)
@@ -102,7 +102,7 @@ func (a *Authenticator) loginWithDeviceCode(ctx context.Context) error {
 	}
 
 	a.log.Info("Successfully authenticated via device code flow",
-		"username", a.username, "user_id", a.userID)
+		"username", a.username, "user_id", a.UserID())
 
 	return nil
 }
@@ -295,18 +295,18 @@ func (a *Authenticator) refreshAccessToken(ctx context.Context) error {
 		return fmt.Errorf("refresh response missing access_token")
 	}
 
-	a.authToken = tokenResp.AccessToken
+	a.setAuthToken(tokenResp.AccessToken)
 
 	if err := a.validateToken(ctx); err != nil {
 		return fmt.Errorf("refreshed token validation failed: %w", err)
 	}
 
-	a.cookieJar.Set("auth-token", a.authToken)
+	a.cookieJar.Set("auth-token", a.AuthToken())
 	if tokenResp.RefreshToken != "" {
 		a.cookieJar.Set("refresh-token", tokenResp.RefreshToken)
 	}
-	if a.userID != "" {
-		a.cookieJar.Set("persistent", a.userID)
+	if userID := a.UserID(); userID != "" {
+		a.cookieJar.Set("persistent", userID)
 	}
 	if err := a.cookieJar.Save(a.cookieFile); err != nil {
 		a.log.Warn("Failed to save cookies after refresh", "error", err)
@@ -315,7 +315,7 @@ func (a *Authenticator) refreshAccessToken(ctx context.Context) error {
 	}
 
 	a.log.Info("Successfully refreshed access token",
-		"username", a.username, "user_id", a.userID)
+		"username", a.username, "user_id", a.UserID())
 
 	return nil
 }
